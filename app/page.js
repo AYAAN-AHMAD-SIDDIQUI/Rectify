@@ -143,6 +143,7 @@ export default function Home() {
         <div className="sidebar-caption">WORKSPACE</div>
         <a className="nav-item active" href="#workflow"><Icon>✳</Icon> Job outreach</a>
         <a className="nav-item" href="#results"><Icon>◎</Icon> Recruiter results</a>
+        <a className="nav-item" href="#pricing"><Icon>$</Icon> Pricing</a>
         <div className="sidebar-bottom">
           <div className="sidebar-note-icon">✦</div>
           <strong>Make every application count.</strong>
@@ -254,6 +255,60 @@ export default function Home() {
                 </article>;
               })}</div>}
           </section>}
+
+
+          <section className="pricing-section" id="pricing">
+            <div className="pricing-intro">
+              <div className="eyebrow">SIMPLE, TRANSPARENT PRICING</div>
+              <h2>Make your next move count.</h2>
+              <p>Start with one free credit. Upgrade when you need more outreach.</p>
+            </div>
+            <div className="pricing-grid">
+              <article className="price-card">
+                <div className="price-kicker">TRY RECTIFY</div>
+                <h3>Free trial</h3>
+                <div className="price-amount">$0 <span>once</span></div>
+                <p className="price-description">A chance to try the complete outreach workflow.</p>
+                <ul>
+                  <li>1 one-time outreach credit</li>
+                  <li>LinkedIn job details import where publicly accessible</li>
+                  <li>Recruiter contact discovery</li>
+                  <li>One personalized email draft</li>
+                </ul>
+                <a className="button button-secondary price-cta" href="#workflow">Use free credit</a>
+              </article>
+              <article className="price-card price-card-featured">
+                <div className="price-ribbon">POPULAR</div>
+                <div className="price-kicker">FLEXIBLE MONTHLY</div>
+                <h3>Monthly</h3>
+                <div className="price-amount">$5 <span>/ month</span></div>
+                <p className="price-description">For an active job search with regular outreach.</p>
+                <ul>
+                  <li>25 outreach credits each month</li>
+                  <li>LinkedIn job details import where publicly accessible</li>
+                  <li>Verified contact discovery through Hunter</li>
+                  <li>Personalized email drafts</li>
+                  <li>Cancel anytime</li>
+                </ul>
+                <a className="button button-primary price-cta" href="mailto:hello@rectify.app?subject=Rectify%20monthly%20plan">Choose monthly</a>
+              </article>
+              <article className="price-card">
+                <div className="price-kicker">BEST ANNUAL VALUE</div>
+                <h3>Annual</h3>
+                <div className="price-amount">$49 <span>/ year</span></div>
+                <p className="price-description">One payment for a full year. About $4.08 per month.</p>
+                <ul>
+                  <li>25 outreach credits each month</li>
+                  <li>Save about 18% vs monthly billing</li>
+                  <li>Verified contact discovery through Hunter</li>
+                  <li>Personalized email drafts</li>
+                  <li>12 months of access</li>
+                </ul>
+                <a className="button button-secondary price-cta" href="mailto:hello@rectify.app?subject=Rectify%20annual%20plan">Choose annual</a>
+              </article>
+            </div>
+            <p className="pricing-footnote">An outreach credit is intended to cover one company contact search and one email draft for a selected contact. Trial and paid credit balances are not yet enforced in the app. Online checkout will be enabled after a payment provider and account-based credit tracking are configured. Hunter and AI provider usage may be subject to their own limits.</p>
+          </section>
 
           <footer className="footer"><span>© {new Date().getFullYear()} Rectify</span><span>Built for thoughtful, honest outreach.</span></footer>
         </div>
