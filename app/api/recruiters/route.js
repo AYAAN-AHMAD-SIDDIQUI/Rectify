@@ -2,14 +2,14 @@ function normalizeDomain(value) {
   if (!value) return "";
   const input = value.trim();
   try {
-    const url = new URL(input.includes("://") ? input : `https://${input}`);
-    return url.hostname.toLowerCase().replace(/^www\\./, "");
+    const url = new URL(input.includes("://") ? input : \`https://\${input}\`);
+    return url.hostname.toLowerCase().replace(/^www\./, "");
   } catch {
     return "";
   }
 }
 
-const recruiterPriority = /recruit|talent acquisition|talent partner|human resources|\\bhr\\b|people operations|people partner|hiring|staffing/i;
+const recruiterPriority = /recruit|talent acquisition|talent partner|human resources|\bhr\b|people operations|people partner|hiring|staffing/i;
 
 export async function POST(req) {
   try {
@@ -32,8 +32,7 @@ export async function POST(req) {
       }, { status: 503 });
     }
 
-    // Search across all departments. Restricting this to only 'hr' misses
-    // recruiters whose Hunter records use titles such as Talent Partner.
+    // Search all departments so recruiter contacts aren't missed by an HR-only filter.
     const params = new URLSearchParams({
       type: "personal",
       limit: "100",
@@ -46,7 +45,7 @@ export async function POST(req) {
     const timeout = setTimeout(() => controller.abort(), 15000);
     let res;
     try {
-      res = await fetch(`https://api.hunter.io/v2/domain-search?${params.toString()}`, {
+      res = await fetch(\`https://api.hunter.io/v2/domain-search?\${params.toString()}\`, {
         signal: controller.signal,
         headers: { accept: "application/json" },
       });
@@ -59,8 +58,8 @@ export async function POST(req) {
       const detail = json?.errors?.[0]?.details || json?.errors?.[0]?.message;
       return Response.json({
         error: detail
-          ? `Hunter API: ${detail}`
-          : `Hunter API request failed (HTTP ${res.status}). Check your API key and Hunter account quota.`
+          ? \`Hunter API: \${detail}\`
+          : \`Hunter API request failed (HTTP \${res.status}). Check your API key and Hunter account quota.\`
       }, { status: res.status === 429 ? 429 : 502 });
     }
 
@@ -75,8 +74,6 @@ export async function POST(req) {
         verification: "valid",
         recruiterMatch: recruiterPriority.test(entry.position || ""),
       }))
-      // Put recruiter/talent acquisition contacts first, but retain other
-      // verified company contacts as useful alternatives.
       .sort((a, b) => Number(b.recruiterMatch) - Number(a.recruiterMatch));
 
     return Response.json({
