@@ -35,7 +35,7 @@ export async function POST(req) {
     // Search all departments so recruiter contacts aren't missed by an HR-only filter.
     const params = new URLSearchParams({
       type: "personal",
-      limit: "100",
+      limit: "10",
       api_key: apiKey,
     });
     if (domain) params.set("domain", domain);
