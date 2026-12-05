@@ -7,7 +7,7 @@ function decodeHtml(value = "") {
 
 function clean(value = "") {
   return decodeHtml(value.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " "))
-    .replace(/\\s+/g, " ").trim();
+    .replace(/\s+/g, " ").trim();
 }
 
 function meta(html, key) {
@@ -55,21 +55,22 @@ export async function POST(req) {
     }
 
     const response = await fetch(parsed.toString(), {
-      redirect: "follow",
+      redirect: "manual",
       headers: {
         "User-Agent": "Mozilla/5.0 (compatible; RectifyJobPreview/1.0)",
         "Accept": "text/html,application/xhtml+xml",
       },
       signal: AbortSignal.timeout(12000),
     });
+    if (response.status >= 300 && response.status < 400) {
+      return Response.json({
+        error: "LinkedIn ne page ko redirect/login wall par bhej diya. Public job page URL try karo ya job details manually paste karo."
+      }, { status: 422 });
+    }
     if (!response.ok) {
       return Response.json({
         error: "LinkedIn ne job page access allow nahi kiya. Job ka title, company aur description manually paste kar do."
       }, { status: 422 });
-    }
-    const finalUrl = new URL(response.url);
-    if (!/(^|\.)linkedin\.com$/i.test(finalUrl.hostname)) {
-      return Response.json({ error: "LinkedIn redirected this request outside LinkedIn; page was not processed." }, { status: 422 });
     }
 
     const html = (await response.text()).slice(0, 2_000_000);
@@ -83,8 +84,15 @@ export async function POST(req) {
       } catch {}
     }
 
-    const title = clean(posting?.title || meta(html, "og:title") || meta(html, "twitter:title"));
-    const company = clean(posting?.hiringOrganization?.name || "");
+    const rawTitle = clean(posting?.title || meta(html, "og:title") || meta(html, "twitter:title"));
+    const title = rawTitle.replace(/\s*[|•-]\s*LinkedIn.*$/i, "").trim();
+    const titleParts = title.split(/\s*[|•]\s*/).filter(Boolean);
+    let company = clean(posting?.hiringOrganization?.name || "");
+    if (!company) {
+      const atMatch = title.match(/^(.+?)\s+at\s+(.+)$/i);
+      const companyMatch = meta(html, "og:description").match(/(?:company|employer)\s*:\s*([^|.]+)/i);
+      company = clean(atMatch?.[2] || companyMatch?.[1] || (titleParts.length > 1 ? titleParts[1] : ""));
+    }
     const description = clean(posting?.description || meta(html, "og:description") || meta(html, "description"));
     const location = clean(posting?.jobLocation?.address?.addressLocality || "");
 
