@@ -1,153 +1,263 @@
 "use client";
-import { useState } from "react";
 
-const C = { ink: "#14213d", line: "#d5dbe6", bg: "#f3f5f9", ok: "#0f7b4f", accent: "#2540d9" };
-const box = { background: "#fff", border: `1px solid ${C.line}`, borderRadius: 10, padding: 16 };
-const input = { width: "100%", boxSizing: "border-box", padding: 10, border: `1px solid ${C.line}`, borderRadius: 6, font: "inherit", marginTop: 4 };
-const btn = (primary) => ({
-  padding: "9px 14px", borderRadius: 6, font: "inherit", cursor: "pointer",
-  border: primary ? "none" : `1px solid ${C.line}`,
-  background: primary ? C.accent : "#fff", color: primary ? "#fff" : C.ink,
-});
+import { useMemo, useState } from "react";
+
+const initialForm = { jobUrl: "", role: "", company: "", domain: "", jd: "", resume: "" };
+
+function Field({ label, hint, children }) {
+  return <label className="field"><span className="field-label">{label}</span>{children}{hint && <span className="field-hint">{hint}</span>}</label>;
+}
+
+function Icon({ children }) {
+  return <span className="icon" aria-hidden="true">{children}</span>;
+}
 
 export default function Home() {
-  const [f, setF] = useState({ jobUrl: "", role: "", company: "", domain: "", jd: "", resume: "" });
-  const [org, setOrg] = useState("");
-  const [recs, setRecs] = useState(null);
+  const [form, setForm] = useState(initialForm);
+  const [organization, setOrganization] = useState("");
+  const [recruiters, setRecruiters] = useState(null);
   const [skipped, setSkipped] = useState(0);
   const [drafts, setDrafts] = useState({});
   const [busy, setBusy] = useState("");
-  const [err, setErr] = useState("");
+  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const set = (k) => (e) => setF((old) => ({ ...old, [k]: e.target.value }));
+  const [copied, setCopied] = useState("");
+  const [activeStep, setActiveStep] = useState(1);
 
-  async function extractJob() {
-    setErr(""); setNotice(""); setBusy("extract");
+  const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
+  const canSearch = Boolean((form.company.trim() || form.domain.trim()) && form.role.trim());
+
+  const completed = useMemo(() => [
+    Boolean(form.jobUrl.trim() && form.role.trim()),
+    Boolean(form.role.trim() && (form.company.trim() || form.domain.trim())),
+    Boolean(form.resume.trim()),
+  ], [form]);
+
+  async function readJson(response) {
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+    return data;
+  }
+
+  async function extractJob(event) {
+    event.preventDefault();
+    setError(""); setNotice(""); setBusy("extract");
     try {
-      const r = await fetch("/api/job", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url: f.jobUrl }),
+      const response = await fetch("/api/job", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: form.jobUrl.trim() }),
       });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || "Job details extract nahi hui.");
-      setF((old) => ({
-        ...old,
-        role: j.role || old.role,
-        company: j.company || old.company,
-        jd: j.jobDescription || old.jd,
+      const data = await readJson(response);
+      setForm((current) => ({
+        ...current,
+        role: data.role || current.role,
+        company: data.company || current.company,
+        domain: data.domain || current.domain,
+        jd: data.jobDescription || current.jd,
       }));
-      setNotice(j.note || "Job details form mein add ho gayi. Company domain verify karke enter karo.");
-    } catch (e) {
-      setErr(e.message || "Job URL process nahi hua.");
+      setActiveStep(2);
+      setNotice(data.note || "Job details imported. Please review them before searching.");
+    } catch (err) {
+      setError(err.message || "Could not read this job. You can enter the details manually.");
     } finally {
       setBusy("");
     }
   }
 
-  async function findRecruiters() {
-    setErr(""); setNotice(""); setRecs(null); setDrafts({}); setBusy("find");
+  async function searchRecruiters(event) {
+    event.preventDefault();
+    setError(""); setNotice(""); setRecruiters(null); setDrafts({}); setBusy("search");
     try {
-      const r = await fetch("/api/recruiters", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ company: f.company, domain: f.domain }),
+      const response = await fetch("/api/recruiters", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ company: form.company.trim(), domain: form.domain.trim() }),
       });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || "Recruiter search failed.");
-      setOrg(j.organization); setRecs(j.recruiters); setSkipped(j.skippedUnverified);
-      if (j.message) setNotice(j.message);
-    } catch (e) {
-      setErr(e.message || "Recruiter search failed.");
+      const data = await readJson(response);
+      setOrganization(data.organization || form.company || form.domain);
+      setRecruiters(Array.isArray(data.recruiters) ? data.recruiters : []);
+      setSkipped(data.skippedUnverified || 0);
+      setActiveStep(3);
+      if (data.message) setNotice(data.message);
+    } catch (err) {
+      setError(err.message || "Recruiter search failed. Please try again.");
     } finally {
       setBusy("");
     }
   }
 
-  async function makeDraft(rec) {
-    setErr(""); setBusy(rec.email);
+  async function generateDraft(recruiter) {
+    if (!form.resume.trim()) {
+      setError("Add your resume text before generating a personalized email.");
+      return;
+    }
+    setError(""); setNotice(""); setBusy(recruiter.email);
     try {
-      const r = await fetch("/api/draft", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ resume: f.resume, jobDescription: f.jd, role: f.role, organization: org, recruiter: rec }),
+      const response = await fetch("/api/draft", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          resume: form.resume.trim(),
+          jobDescription: form.jd.trim(),
+          role: form.role.trim(),
+          organization: organization || form.company.trim(),
+          recruiter,
+        }),
       });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || "Draft generate nahi hua.");
-      setDrafts((d) => ({ ...d, [rec.email]: j }));
-    } catch (e) {
-      setErr(e.message || "Draft generate nahi hua.");
+      const data = await readJson(response);
+      if (!data.subject || !data.body) throw new Error("The AI returned an incomplete draft. Please retry.");
+      setDrafts((current) => ({ ...current, [recruiter.email]: data }));
+    } catch (err) {
+      setError(err.message || "Email draft could not be generated.");
     } finally {
       setBusy("");
     }
   }
 
-  const edit = (email, k) => (e) => setDrafts((d) => ({ ...d, [email]: { ...d[email], [k]: e.target.value } }));
-  const gmail = (to, d) =>
-    `https://mail.google.com/mail/?view=cm&to=${encodeURIComponent(to)}&su=${encodeURIComponent(d.subject)}&body=${encodeURIComponent(d.body)}`;
+  function editDraft(email, key, value) {
+    setDrafts((current) => ({ ...current, [email]: { ...current[email], [key]: value } }));
+  }
+
+  async function copyDraft(email, draft) {
+    try {
+      await navigator.clipboard.writeText(`Subject: ${draft.subject}\n\n${draft.body}`);
+      setCopied(email);
+      window.setTimeout(() => setCopied((current) => current === email ? "" : current), 1800);
+    } catch {
+      setError("Clipboard access was blocked. Select and copy the draft manually.");
+    }
+  }
+
+  function openGmail(email, draft) {
+    const url = `https://mail.google.com/mail/?view=cm&to=${encodeURIComponent(email)}&su=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
 
   return (
-    <main style={{ background: C.bg, minHeight: "100vh", color: C.ink, font: "16px/1.5 system-ui, sans-serif", padding: "32px 16px" }}>
-      <div style={{ maxWidth: 760, margin: "0 auto", display: "grid", gap: 16 }}>
-        <h1 style={{ margin: 0, fontSize: 28 }}>LinkedIn job se recruiter email</h1>
-        <p style={{ margin: 0 }}>LinkedIn job URL paste karo. Publicly available job details extract hongi, phir company ke verified contacts search honge. Email aapki permission ke bina send nahi hota.</p>
+    <main className="app-shell">
+      <aside className="sidebar">
+        <a className="brand" href="/" aria-label="Rectify home">
+          <span className="brand-mark">R</span><span>rectify<span className="brand-dot">.</span></span>
+        </a>
+        <div className="sidebar-caption">WORKSPACE</div>
+        <a className="nav-item active" href="#workflow"><Icon>✳</Icon> Job outreach</a>
+        <a className="nav-item" href="#results"><Icon>◎</Icon> Recruiter results</a>
+        <div className="sidebar-bottom">
+          <div className="sidebar-note-icon">✦</div>
+          <strong>Make every application count.</strong>
+          <p>Find relevant contacts and write thoughtful, personalized outreach.</p>
+          <span className="version">RECTIFY · EARLY ACCESS</span>
+        </div>
+      </aside>
 
-        <section style={{ ...box, display: "grid", gap: 12 }}>
-          <label>LinkedIn job URL
-            <input style={input} value={f.jobUrl} onChange={set("jobUrl")} placeholder="https://www.linkedin.com/jobs/view/..." />
-          </label>
-          <div>
-            <button style={btn(true)} onClick={extractJob} disabled={busy === "extract" || !f.jobUrl.trim()}>
-              {busy === "extract" ? "Job details read kar rahe hain..." : "LinkedIn job details nikalo"}
-            </button>
-          </div>
-          <small>Note: LinkedIn login wall ya bot protection laga sakta hai. Aisa hone par job details manually paste karni hongi.</small>
-          <hr style={{ border: 0, borderTop: `1px solid ${C.line}`, width: "100%" }} />
-          <label>Job role<input style={input} value={f.role} onChange={set("role")} placeholder="Frontend Developer" /></label>
-          <label>Company ka naam<input style={input} value={f.company} onChange={set("company")} placeholder="Razorpay" /></label>
-          <label>Company domain (Hunter search ke liye)<input style={input} value={f.domain} onChange={set("domain")} placeholder="razorpay.com" /></label>
-          <label>Job description<textarea style={{ ...input, minHeight: 110 }} value={f.jd} onChange={set("jd")} placeholder="Job description yahan aayegi; zarurat ho to manually paste karo." /></label>
-          <label>Aapka resume (text paste karo)<textarea style={{ ...input, minHeight: 140 }} value={f.resume} onChange={set("resume")} /></label>
-          <div><button style={btn(true)} onClick={findRecruiters} disabled={busy === "find" || !f.role.trim() || !(f.company.trim() || f.domain.trim())}>
-            {busy === "find" ? "Recruiters dhundh rahe hain..." : "Verified recruiter emails dhundo"}
-          </button></div>
-        </section>
+      <section className="main-area">
+        <header className="topbar">
+          <div className="breadcrumb">Workspace <span>/</span> <strong>Job outreach</strong></div>
+          <div className="topbar-right"><span className="status-dot" /> All changes are local to this session</div>
+        </header>
 
-        {err && <div role="alert" style={{ ...box, borderColor: "#c0392b", color: "#c0392b" }}>{err}</div>}
-        {notice && <div style={{ ...box, color: C.ink }}>{notice}</div>}
-
-        {recs && (
-          <section style={{ display: "grid", gap: 12 }}>
-            <h2 style={{ margin: 0, fontSize: 20 }}>{org}: {recs.length} verified company contact{recs.length === 1 ? "" : "s"}</h2>
-            <small>Ye company ke verified contacts hain; Hunter ye confirm nahi karta ki har contact isi LinkedIn job ka recruiter hai.</small>
-            {recs.length === 0 && <div style={box}>Koi verified email nahi mila. Company ka official domain check karo ya Hunter ke available contacts verify karo.</div>}
-            {skipped > 0 && <small>{skipped} unverified email chhod diye gaye.</small>}
-            {recs.map((r) => {
-              const d = drafts[r.email];
-              return (
-                <article key={r.email} style={box}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                    <div><strong>{r.name}</strong>{r.position && <span> · {r.position}</span>}<br />
-                      <span style={{ color: C.ok }}>{r.email} (verified)</span>
-                      {r.recruiterMatch && <small style={{ display: "block", color: C.ok }}>Recruiter-related title</small>}
-                    </div>
-                    {!d && <button style={btn(false)} onClick={() => makeDraft(r)} disabled={busy === r.email || !f.resume}>
-                      {busy === r.email ? "Draft likh rahe hain..." : "Draft likho"}</button>}
-                  </div>
-                  {d && (
-                    <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
-                      <input style={input} value={d.subject} onChange={edit(r.email, "subject")} />
-                      <textarea style={{ ...input, minHeight: 200 }} value={d.body} onChange={edit(r.email, "body")} />
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <button style={btn(true)} onClick={() => window.open(gmail(r.email, d), "_blank", "noopener,noreferrer")}>Gmail me kholo</button>
-                        <button style={btn(false)} onClick={() => navigator.clipboard.writeText(`Subject: ${d.subject}\n\n${d.body}`)}>Copy</button>
-                        <button style={btn(false)} onClick={() => makeDraft(r)}>Dobara likho</button>
-                      </div>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
+        <div className="content">
+          <section className="hero">
+            <div>
+              <div className="eyebrow"><span className="eyebrow-line" /> SMART JOB OUTREACH</div>
+              <h1>Turn a job post into<br /><span>a real conversation.</span></h1>
+              <p>Bring a job opening, discover publicly listed company contacts, and prepare a personal email that sounds like you.</p>
+            </div>
+            <div className="hero-art" aria-hidden="true">
+              <div className="orbit orbit-one" /><div className="orbit orbit-two" />
+              <div className="hero-document"><div className="doc-top"><i /><i /><i /></div><div className="doc-avatar">✦</div><b /><b /><b className="short" /><div className="doc-signature">✧</div></div>
+              <div className="hero-spark spark-one">✦</div><div className="hero-spark spark-two">✧</div>
+            </div>
           </section>
-        )}
-      </div>
+
+          <section className="workflow" id="workflow">
+            <div className="section-heading">
+              <div><div className="eyebrow">YOUR WORKFLOW</div><h2>Build your outreach</h2></div>
+              <span className="secure-label"><Icon>♢</Icon> You review every email before sending</span>
+            </div>
+
+            <div className="stepper">
+              {["Job details", "Your profile", "Find contacts"].map((label, index) => (
+                <button type="button" className={`step ${activeStep === index + 1 ? "current" : ""} ${completed[index] ? "complete" : ""}`} key={label} onClick={() => setActiveStep(index + 1)}>
+                  <span className="step-number">{completed[index] ? "✓" : `0${index + 1}`}</span><span>{label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="panel">
+              <div className="panel-heading">
+                <div className="panel-icon"><Icon>↗</Icon></div>
+                <div><h3>Start with a LinkedIn job</h3><p>Paste a public job link. We’ll import whatever details LinkedIn makes available.</p></div>
+              </div>
+              <form onSubmit={extractJob}>
+                <Field label="LINKEDIN JOB URL" hint="Public LinkedIn job links only. Login walls may prevent automatic import.">
+                  <div className="url-row"><span className="input-prefix">↗</span><input value={form.jobUrl} onChange={update("jobUrl")} placeholder="https://www.linkedin.com/jobs/view/..." type="url" /></div>
+                </Field>
+                <button className="button button-primary" type="submit" disabled={busy === "extract" || !form.jobUrl.trim()}>
+                  {busy === "extract" ? <><span className="spinner" /> Reading job...</> : <>Import job details <span>→</span></>}
+                </button>
+              </form>
+
+              <div className="divider-label"><span /> OR ADD DETAILS MANUALLY <span /></div>
+              <div className="form-grid">
+                <Field label="JOB TITLE"><input value={form.role} onChange={update("role")} placeholder="e.g. Frontend Developer" /></Field>
+                <Field label="COMPANY"><input value={form.company} onChange={update("company")} placeholder="e.g. Acme Technologies" /></Field>
+                <Field label="COMPANY DOMAIN" hint="Used to search Hunter’s company database."><input value={form.domain} onChange={update("domain")} placeholder="company.com" /></Field>
+                <Field label="JOB DESCRIPTION" hint="Paste the responsibilities and requirements for a better-matched email."><textarea value={form.jd} onChange={update("jd")} rows={5} placeholder="Paste the job description here..." /></Field>
+                <Field label="YOUR RESUME" hint="Paste your resume text. Only include details you’re comfortable sharing."><textarea value={form.resume} onChange={update("resume")} rows={7} placeholder="Your experience, projects, skills and education..." /></Field>
+              </div>
+              <div className="panel-footer">
+                <div className="privacy-note"><Icon>⌑</Icon> Resume text is sent to your configured AI provider only when you request a draft.</div>
+                <button className="button button-primary" type="button" onClick={searchRecruiters} disabled={busy === "search" || !canSearch}>
+                  {busy === "search" ? <><span className="spinner" /> Searching...</> : <>Find verified contacts <span>→</span></>}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {error && <div className="alert alert-error" role="alert"><strong>Something needs attention</strong><span>{error}</span><button type="button" onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
+          {notice && <div className="alert alert-info" role="status"><span>ⓘ</span><span>{notice}</span><button type="button" onClick={() => setNotice("")} aria-label="Dismiss message">×</button></div>}
+
+          {recruiters && <section className="results-section" id="results">
+            <div className="section-heading results-heading">
+              <div><div className="eyebrow">CONTACT DISCOVERY</div><h2>{organization || "Company"} contacts</h2><p>Contacts found through Hunter. A verified company email does not prove that person owns this specific job opening.</p></div>
+              <span className="result-count">{recruiters.length} <small>verified</small></span>
+            </div>
+            {skipped > 0 && <div className="muted-line">{skipped} contacts were excluded because their email verification was not valid.</div>}
+            {recruiters.length === 0 ? <div className="empty-state"><div className="empty-icon">⌕</div><h3>No verified contacts found</h3><p>Check the company domain or try the company’s main website domain. Hunter may not have indexed public contacts for this company.</p></div> :
+              <div className="contact-list">{recruiters.map((person) => {
+                const draft = drafts[person.email];
+                return <article className="contact-card" key={person.email}>
+                  <div className="contact-top">
+                    <div className="person">
+                      <div className="avatar">{(person.firstName || person.name || "?").slice(0, 1).toUpperCase()}</div>
+                      <div><h3>{person.name || "Company contact"}</h3><p>{person.position || "Position not listed"}</p><a href={`mailto:${person.email}`}>{person.email}</a></div>
+                    </div>
+                    <div className="contact-actions">
+                      <span className="verified-pill"><i /> Verified by Hunter</span>
+                      {!draft && <button className="button button-secondary" type="button" onClick={() => generateDraft(person)} disabled={busy === person.email || !form.resume.trim()}>
+                        {busy === person.email ? <><span className="spinner dark" /> Writing...</> : "Write email draft"}
+                      </button>}
+                    </div>
+                  </div>
+                  {draft && <div className="draft-editor">
+                    <div className="draft-title"><span>✧</span><div><strong>Your email draft</strong><small>Review and personalize before sending.</small></div></div>
+                    <Field label="SUBJECT"><input value={draft.subject} onChange={(event) => editDraft(person.email, "subject", event.target.value)} /></Field>
+                    <Field label="MESSAGE"><textarea rows={9} value={draft.body} onChange={(event) => editDraft(person.email, "body", event.target.value)} /></Field>
+                    <div className="draft-actions">
+                      <button className="button button-primary" type="button" onClick={() => openGmail(person.email, draft)}>Open in Gmail <span>↗</span></button>
+                      <button className="button button-secondary" type="button" onClick={() => copyDraft(person.email, draft)}>{copied === person.email ? "Copied ✓" : "Copy email"}</button>
+                      <button className="text-button" type="button" onClick={() => generateDraft(person)}>Regenerate</button>
+                    </div>
+                  </div>}
+                </article>;
+              })}</div>}
+          </section>}
+
+          <footer className="footer"><span>© {new Date().getFullYear()} Rectify</span><span>Built for thoughtful, honest outreach.</span></footer>
+        </div>
+      </section>
     </main>
   );
 }
